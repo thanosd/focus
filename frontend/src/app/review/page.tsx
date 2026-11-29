@@ -283,6 +283,7 @@ function ReviewContent() {
         tags={tags}
         onCreateTag={addTag}
         compact
+        ownTasksOnly
         onProjectChanged={onProjectChanged}
         actions={
           <>

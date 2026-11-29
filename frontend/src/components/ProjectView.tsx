@@ -48,6 +48,12 @@ interface ProjectViewProps {
   actions?: React.ReactNode;
   /** Review mode: tighter header. */
   compact?: boolean;
+  /**
+   * Review mode: show only this project's own tasks, not the sub-project
+   * outline. Each sub-project is reviewed on its own, so including them
+   * here would show the same tasks twice.
+   */
+  ownTasksOnly?: boolean;
 }
 
 /**
@@ -70,6 +76,7 @@ export default function ProjectView({
   backLabel = "Back",
   actions,
   compact = false,
+  ownTasksOnly = false,
 }: ProjectViewProps) {
   const { refreshCounts } = useCounts();
   const { toast } = useToast();
@@ -91,7 +98,7 @@ export default function ProjectView({
         query: {
           view: "all",
           project_id: projectId,
-          include_subprojects: true,
+          include_subprojects: !ownTasksOnly,
         },
       },
     });
@@ -100,7 +107,7 @@ export default function ProjectView({
       return;
     }
     setTasks(data);
-  }, [projectId, toast]);
+  }, [projectId, ownTasksOnly, toast]);
 
   const load = useCallback(async () => {
     const [{ data, error }] = await Promise.all([
@@ -193,9 +200,9 @@ export default function ProjectView({
   );
   const subtreeIds = useMemo(() => {
     const ids = new Set<string>([projectId]);
-    for (const { project: p } of descendants) ids.add(p.id);
+    if (!ownTasksOnly) for (const { project: p } of descendants) ids.add(p.id);
     return ids;
-  }, [descendants, projectId]);
+  }, [descendants, projectId, ownTasksOnly]);
 
   const updateTask = (task: Task) => {
     setTasks((list) => {
@@ -284,13 +291,22 @@ export default function ProjectView({
   }
 
   const { project, children } = detail;
-  const parent = project.parent_id
-    ? projects.find((p) => p.id === project.parent_id)
-    : undefined;
-  const hierarchy =
+  // Ancestors, outermost first (bucket > project), for the breadcrumb.
+  const ancestors: Project[] = [];
+  for (
+    let id = project.parent_id;
+    id && ancestors.length < 3;
+    id = ancestors[0]?.parent_id
+  ) {
+    const a = projects.find((p) => p.id === id);
+    if (!a) break;
+    ancestors.unshift(a);
+  }
+  const fullHierarchy =
     descendants.length > 0
       ? descendants
       : children.map((c) => ({ project: c, depth: 1 }));
+  const hierarchy = ownTasksOnly ? [] : fullHierarchy;
   const tasksOf = (id: string) =>
     tasks.filter(
       (t) => t.project_id === id && (showDone || t.status === "active"),
@@ -325,14 +341,19 @@ export default function ProjectView({
                 {backLabel}
               </Link>
             )}
-            {parent && (
-              <Link
-                href={`/projects/${parent.id}`}
-                className="inline-flex items-center gap-1 text-xs text-gray-500 hover:text-blue-600"
-              >
-                {parent.name}
-                <ChevronRight className="w-3 h-3" />
-              </Link>
+            {ancestors.length > 0 && (
+              <div className="flex items-center gap-1 flex-wrap text-xs text-gray-500">
+                {ancestors.map((a) => (
+                  <Link
+                    key={a.id}
+                    href={`/projects/${a.id}`}
+                    className="inline-flex items-center gap-1 hover:text-blue-600"
+                  >
+                    {a.name}
+                    <ChevronRight className="w-3 h-3" />
+                  </Link>
+                ))}
+              </div>
             )}
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -373,7 +394,7 @@ export default function ProjectView({
           <TaskList
             tasks={tasksOf(projectId)}
             emptyMessage={
-              hierarchy.length > 0
+              fullHierarchy.length > 0
                 ? "No tasks of its own."
                 : project.status === "active"
                   ? "No tasks. Add one above."
@@ -383,6 +404,14 @@ export default function ProjectView({
             onReorder={reorder}
             {...listProps}
           />
+
+          {ownTasksOnly && fullHierarchy.length > 0 && (
+            <p className="text-xs text-gray-500">
+              {fullHierarchy.length} sub-project
+              {fullHierarchy.length === 1 ? " is" : "s are"} reviewed
+              separately.
+            </p>
+          )}
 
           {/* Outline: every sub-project (depth-first) with its own tasks.
               Selecting a smaller sub-project narrows the view. */}
