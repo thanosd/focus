@@ -2,7 +2,7 @@ module github.com/thanosd/focus
 
 go 1.26.0
 
-toolchain go1.26.10
+toolchain go1.26.11
 
 require (
 	filippo.io/csrf v0.2.1
